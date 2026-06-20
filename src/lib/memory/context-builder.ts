@@ -1,4 +1,8 @@
-import type { ChatContextBundle, FounderContextBundle } from '@/types'
+import type { ChatContextBundle, ConversationRole } from '@/types'
+import { fetchPinnedOperatingContext, fetchFounderContextBundle } from '@/lib/supabase/founder-context'
+import { getRecentMessages } from '@/lib/supabase/chat'
+import { formatTier1SystemPrompt } from '@/lib/memory/prompts/system'
+import { verifyMemoryInjection } from '@/lib/memory/memory-verification'
 
 export interface BuildChatContextInput {
   workspaceId: string
@@ -7,49 +11,86 @@ export interface BuildChatContextInput {
   userMessage: string
 }
 
-/**
- * Assembles ranked memory context for Ollama chat requests.
- * Implementation deferred to Phase 3 — stub returns minimal system prompt.
- */
-export async function buildChatContext(
-  input: BuildChatContextInput,
-): Promise<ChatContextBundle> {
-  // TODO(Phase 3): fetch founder context, pinned memories, project scope, rank & trim
-  void input
+export async function buildChatContext(input: BuildChatContextInput): Promise<ChatContextBundle> {
+  const tier1 = await fetchPinnedOperatingContext(input.workspaceId)
+
+  const history = input.conversationId
+    ? await getRecentMessages(input.conversationId)
+    : []
+
+  const historyMessages = history
+    .filter((m) => m.role === 'user' || m.role === 'assistant')
+    .map((m) => ({ role: m.role as ConversationRole, content: m.content }))
+
+  const systemPrompt = formatTier1SystemPrompt({
+    profile: tier1.profile,
+    pinnedPriorities: tier1.pinnedPriorities,
+    pinnedConstraints: tier1.pinnedConstraints,
+    pinnedPreferences: tier1.pinnedPreferences,
+  })
+
+  const memoryVerification = verifyMemoryInjection(systemPrompt, tier1, tier1.dbCounts)
+
+  const ollamaMessages: Array<{ role: string; content: string }> = [
+    { role: 'system', content: systemPrompt },
+    ...historyMessages.map((m) => ({ role: m.role, content: m.content })),
+    { role: 'user', content: input.userMessage },
+  ]
+
+  const payloadText = ollamaMessages.map((m) => m.content).join('\n')
 
   return {
-    systemPrompt: [
-      'You are HX, a personal AI operating system.',
-      'You assist the founder with projects, tasks, decisions, and knowledge.',
-      'Always respect critical constraints and pinned memories.',
-    ].join('\n'),
-    messages: [],
+    systemPrompt,
+    messages: [...historyMessages, { role: 'user' as const, content: input.userMessage }],
+    ollamaMessages,
     metadata: {
-      includedProjects: [],
-      includedDecisions: [],
-      pinnedCount: 0,
-      tokenEstimate: 0,
+      tokenEstimate: estimateTokens(payloadText),
+      characterCount: payloadText.length,
+      messageCount: ollamaMessages.length,
+      memorySourcesIncluded: memoryVerification.memorySourcesIncluded,
+      injectedMemories: memoryVerification.injectedMemories,
+      pinnedCount:
+        tier1.pinnedPriorities.length +
+        tier1.pinnedConstraints.length +
+        tier1.pinnedPreferences.length,
+      tier2Enabled: false,
+      assembledAt: new Date().toISOString(),
+      dbCounts: memoryVerification.dbCounts,
+      pinnedInDb: memoryVerification.pinnedInDb,
     },
+    memoryVerification,
   }
 }
 
-/**
- * Loads founder operating context — always injected into chat.
- * Implementation deferred to Phase 1.
- */
-export async function getFounderContext(
-  _workspaceId: string,
-): Promise<FounderContextBundle> {
+export async function getFounderContext(workspaceId: string) {
+  const bundle = await fetchFounderContextBundle(workspaceId)
+
   return {
-    founder: { name: 'Harmit', company: 'HM Coding' },
-    priorities: [],
-    constraints: [],
+    founder: {
+      name: bundle.profile.founder_name,
+      company: bundle.profile.company_name,
+      mission: bundle.profile.mission ?? undefined,
+    },
+    priorities: bundle.priorities.map((p) => ({
+      label: p.label,
+      importance: p.importance,
+      pinned: p.pinned,
+    })),
+    constraints: [
+      ...bundle.constraints.map((c) => ({
+        label: c.label,
+        importance: c.importance,
+        pinned: c.pinned,
+      })),
+      ...bundle.preferences.map((p) => ({
+        label: p.label,
+        importance: p.importance,
+        pinned: p.pinned,
+      })),
+    ],
   }
 }
 
-/**
- * Rough token estimate for context budgeting.
- */
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4)
 }

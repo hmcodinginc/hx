@@ -30,9 +30,11 @@ export type {
   OllamaSettings,
   ActivityLog,
   FounderContextBundle,
+  MemoryVerification,
+  MemoryDbCounts,
   ChatContextBundle,
   OllamaChatRequest,
   OllamaConnectionStatus,
 } from './entities'
 
-export { IMPORTANCE_WEIGHTS, PIN_BOOST, SOURCE_LABELS } from './memory'
+export { IMPORTANCE_WEIGHTS, PIN_BOOST, SOURCE_LABELS, IMPORTANCE_LABELS } from './memory'

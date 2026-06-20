@@ -286,15 +286,42 @@ export interface FounderContextBundle {
   constraints: Array<{ label: string; importance: MemoryImportance; pinned: boolean }>
 }
 
+export interface MemoryDbCounts {
+  founder_priorities_total: number
+  founder_priorities_pinned: number
+  constraints_pinned: number
+  preferences_pinned: number
+}
+
+export interface MemoryVerification {
+  memorySourcesIncluded: string[]
+  injectedMemories: string[]
+  warnings: string[]
+  dbCounts: MemoryDbCounts
+  pinnedInDb: {
+    priorities: string[]
+    constraints: string[]
+    preferences: string[]
+  }
+}
+
 export interface ChatContextBundle {
   systemPrompt: string
   messages: Array<{ role: ConversationRole; content: string }>
+  ollamaMessages: Array<{ role: string; content: string }>
   metadata: {
-    includedProjects: string[]
-    includedDecisions: string[]
-    pinnedCount: number
     tokenEstimate: number
+    characterCount: number
+    messageCount: number
+    memorySourcesIncluded: string[]
+    injectedMemories: string[]
+    pinnedCount: number
+    tier2Enabled: boolean
+    assembledAt: string
+    dbCounts: MemoryDbCounts
+    pinnedInDb: MemoryVerification['pinnedInDb']
   }
+  memoryVerification: MemoryVerification
 }
 
 export interface OllamaChatRequest {

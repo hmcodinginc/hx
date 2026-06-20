@@ -32,11 +32,13 @@ export async function checkOllamaHealth(
 export async function streamChat(
   baseUrl: string,
   request: OllamaChatRequest,
+  signal?: AbortSignal,
 ): Promise<Response> {
   const res = await fetch(`${baseUrl}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(request),
+    signal,
   })
 
   if (!res.ok) {
@@ -44,4 +46,49 @@ export async function streamChat(
   }
 
   return res
+}
+
+interface OllamaStreamChunk {
+  message?: { content?: string }
+  done?: boolean
+}
+
+/**
+ * Parse Ollama NDJSON streaming response into accumulated content.
+ */
+export async function parseOllamaStream(
+  response: Response,
+  onToken: (chunk: string, full: string) => void,
+): Promise<string> {
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('No response body from Ollama')
+
+  const decoder = new TextDecoder()
+  let full = ''
+  let buffer = ''
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() ?? ''
+
+    for (const line of lines) {
+      if (!line.trim()) continue
+      try {
+        const json = JSON.parse(line) as OllamaStreamChunk
+        const token = json.message?.content ?? ''
+        if (token) {
+          full += token
+          onToken(token, full)
+        }
+      } catch {
+        /* skip malformed line */
+      }
+    }
+  }
+
+  return full
 }

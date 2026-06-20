@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useFounderContext } from '@/app/providers'
 import { useOllama } from '@/app/providers'
 import { Badge } from '@/components/ui/badge'
 
@@ -24,6 +25,10 @@ const navItems = [
 
 export function Sidebar() {
   const { status, model } = useOllama()
+  const { profile, loading: founderLoading, priorities, constraints } = useFounderContext()
+
+  const pinnedCount =
+    priorities.filter((p) => p.pinned).length + constraints.filter((c) => c.pinned).length
 
   const statusVariant =
     status === 'connected' ? 'default' : status === 'checking' ? 'medium' : 'critical'
@@ -43,11 +48,22 @@ export function Sidebar() {
         <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent-muted">
           <span className="text-sm font-bold text-accent">HX</span>
         </div>
-        <div>
-          <p className="text-sm font-semibold tracking-tight">HX</p>
-          <p className="text-xs text-muted-foreground">AI Operating System</p>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold tracking-tight">
+            {founderLoading ? 'Loading…' : (profile?.company_name ?? 'HX')}
+          </p>
+          <p className="truncate text-xs text-muted-foreground">
+            {founderLoading ? '…' : (profile?.founder_name ?? 'AI Operating System')}
+          </p>
         </div>
       </div>
+
+      {!founderLoading && pinnedCount > 0 && (
+        <div className="border-b border-border px-4 py-3">
+          <p className="text-xs font-medium text-muted-foreground">Pinned context</p>
+          <p className="mt-0.5 text-xs text-foreground">{pinnedCount} active pins</p>
+        </div>
+      )}
 
       <nav className="flex-1 space-y-1 p-4">
         {navItems.map(({ to, label, icon: Icon }) => (
